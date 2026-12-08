@@ -28,13 +28,14 @@ import play.api.test.Helpers.{contentAsString, defaultAwaitTimeout, status}
 import play.api.test.{FakeRequest, Helpers}
 import uk.gov.hmrc.auth.core.AffinityGroup.Individual
 import uk.gov.hmrc.auth.core.retrieve.Credentials
-import uk.gov.hmrc.auth.core.{AuthConnector, ConfidenceLevel, CredentialStrength, Enrolments}
+import uk.gov.hmrc.auth.core.{AuthConnector, ConfidenceLevel, CredentialStrength, Enrolment, Enrolments}
 import uk.gov.hmrc.http.{Authorization, HeaderCarrier, SessionKeys}
 import uk.gov.hmrc.singlecustomeraccountwrapperdata.config.{AppConfig, UrBanner, UrBannersConfig, Webchat, WebchatConfig, WrapperConfig}
 import uk.gov.hmrc.singlecustomeraccountwrapperdata.connectors.FandFConnector
 import uk.gov.hmrc.singlecustomeraccountwrapperdata.controllers.actions.AuthActionImpl
 import uk.gov.hmrc.singlecustomeraccountwrapperdata.fixtures.BaseSpec
 import uk.gov.hmrc.singlecustomeraccountwrapperdata.fixtures.RetrievalOps.Ops
+import uk.gov.hmrc.singlecustomeraccountwrapperdata.models.TrustedHelper
 
 import scala.concurrent.Future
 
@@ -120,6 +121,87 @@ class ScaWrapperControllerSpec extends BaseSpec {
 
       status(result) shouldBe 200
       contentAsString(result).contains("Business tax account") mustBe true
+    }
+
+    "BTA menu item" when {
+
+      def stubAuth(
+        enrolments: Set[Enrolment],
+        confidenceLevel: ConfidenceLevel = ConfidenceLevel.L200,
+        credentialStrength: String = CredentialStrength.strong
+      ): Unit =
+        when(mockAuthConnector.authorise[AuthRetrievals](any(), any())(any(), any())) thenReturn Future.successful(
+          Some(nino) ~
+            Some(Individual) ~
+            Enrolments(enrolments) ~
+            Some(Credentials("id", "type")) ~
+            Some(credentialStrength) ~
+            confidenceLevel ~
+            Some("profileUrl")
+        )
+
+      def btaCount(body: String): Int = "Business tax account".r.findAllMatchIn(body).length
+
+      "the user has an activated HMRC-MTD-IT enrolment only" must {
+        "include BTA" in {
+          stubAuth(fakeMtdItEnrolments("XAIT00000000001", "Activated"))
+          val result = controller.wrapperData("en")(fakeRequest)
+          status(result) shouldBe 200
+          btaCount(contentAsString(result)) mustBe 1
+        }
+      }
+
+      "the user has activated IR-SA and HMRC-MTD-IT enrolments" must {
+        "include BTA once" in {
+          stubAuth(fakeSaEnrolments("11111111", "Activated") ++ fakeMtdItEnrolments("XAIT00000000001", "Activated"))
+          val result = controller.wrapperData("en")(fakeRequest)
+          status(result) shouldBe 200
+          btaCount(contentAsString(result)) mustBe 1
+        }
+      }
+
+      "the user's HMRC-MTD-IT enrolment is not activated" must {
+        "not include BTA" in {
+          stubAuth(fakeMtdItEnrolments("XAIT00000000001", "NotYetActivated"))
+          val result = controller.wrapperData("en")(fakeRequest)
+          status(result) shouldBe 200
+          btaCount(contentAsString(result)) mustBe 0
+        }
+      }
+
+      "the user only has an unrelated enrolment" must {
+        "not include BTA" in {
+          stubAuth(Set(Enrolment("HMRC-MTD-VAT", Seq.empty, "Activated")))
+          val result = controller.wrapperData("en")(fakeRequest)
+          status(result) shouldBe 200
+          btaCount(contentAsString(result)) mustBe 0
+        }
+      }
+
+      "the user is a trusted helper and has an activated HMRC-MTD-IT enrolment" must {
+        "not include BTA" in {
+          stubAuth(fakeMtdItEnrolments("XAIT00000000001", "Activated"))
+          when(mockFandFConnector.getTrustedHelper()(any())).thenReturn(
+            Future.successful(Some(TrustedHelper("principal Name", "attorneyName", "returnLink", Some(nino))))
+          )
+          val result = controller.wrapperData("en")(fakeRequest)
+          status(result) shouldBe 200
+          btaCount(contentAsString(result)) mustBe 0
+        }
+      }
+
+      "the user is below CL200 and has an activated HMRC-MTD-IT enrolment" must {
+        "not include BTA" in {
+          stubAuth(
+            fakeMtdItEnrolments("XAIT00000000001", "Activated"),
+            confidenceLevel = ConfidenceLevel.L50,
+            credentialStrength = CredentialStrength.weak
+          )
+          val result = controller.wrapperData("en")(fakeRequest)
+          status(result) shouldBe 200
+          btaCount(contentAsString(result)) mustBe 0
+        }
+      }
     }
 
     "return a list of UR banners for calling service when there are matching banners" in {
