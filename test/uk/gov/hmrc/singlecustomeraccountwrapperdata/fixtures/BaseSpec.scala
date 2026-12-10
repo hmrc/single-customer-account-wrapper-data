@@ -84,6 +84,10 @@ trait BaseSpec
     Enrolment("IR-SA", Seq(EnrolmentIdentifier("UTR", utr)), enrolmentState)
   )
 
+  def fakeMtdItEnrolments(mtdItId: String, enrolmentState: String): Set[Enrolment] = Set(
+    Enrolment("HMRC-MTD-IT", Seq(EnrolmentIdentifier("MTDITID", mtdItId)), enrolmentState)
+  )
+
   def messages(app: Application): Messages = app.injector.instanceOf[MessagesApi].preferred(FakeRequest())
 
 }

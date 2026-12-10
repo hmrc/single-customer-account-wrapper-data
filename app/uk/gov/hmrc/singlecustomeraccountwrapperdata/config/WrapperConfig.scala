@@ -81,13 +81,13 @@ class WrapperConfig @Inject() (appConfig: AppConfig)(implicit val messages: Mess
       )
     )
 
+  private val btaEnrolmentKeys: Set[String] = Set("IR-SA", "HMRC-MTD-IT")
+
   private def btaConfig(config: Seq[MenuItemConfig])(implicit request: AuthenticatedRequest[AnyContent], lang: Lang) = {
-    val showBta = request.enrolments
-      .find(_.key == "IR-SA")
-      .collectFirst { case Enrolment("IR-SA", Seq(identifier), "Activated", _) =>
-        identifier.value
-      }
-      .isDefined
+    val showBta = request.enrolments.exists {
+      case Enrolment(key, identifiers, "Activated", _) => btaEnrolmentKeys.contains(key) && identifiers.nonEmpty
+      case _                                           => false
+    }
 
     val btaConfig = Seq(
       MenuItemConfig(
